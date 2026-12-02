@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>派對線上交換禮物抽籤系統 🎁</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', 'Inter', 'sans-serif'],
+          },
+          colors: {
+            warmCream: '#FDFBF7',
+            pineGreen: '#1E463A',
+            pineDark: '#132E26',
+            coralRed: '#D9433B',
+            coralDark: '#B8322B',
+            amberGold: '#D99B26',
+            softGold: '#FDF6E7',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #FDFBF7;
+      background-image: radial-gradient(#E6DEC8 1px, transparent 1px);
+      background-size: 22px 22px;
+    }
+    @keyframes popIn {
+      0% { opacity: 0; transform: scale(0.95) translateY(6px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .animate-pop {
+      animation: popIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes pulseGift {
+      0%, 100% { transform: scale(1) rotate(0deg); }
+      25% { transform: scale(1.08) rotate(-4deg); }
+      75% { transform: scale(1.08) rotate(4deg); }
+    }
+    .animate-gift {
+      animation: pulseGift 1.2s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen text-stone-800 antialiased flex flex-col justify-between">
+
+  <!-- 頂部節日裝飾條 -->
+  <div class="w-full h-2 bg-gradient-to-r from-pineGreen via-coralRed to-amberGold"></div>
+
+  <!-- 全域輕量提示框 (取代 alert) -->
+  <div id="toast-box" class="hidden fixed top-5 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl shadow-xl text-sm font-semibold transition-all duration-300 flex items-center gap-2 max-w-[92vw]">
+    <span id="toast-icon">ℹ️</span>
+    <span id="toast-msg">提示訊息</span>
+  </div>
+
+  <!-- 身分確認自訂彈窗 (取代 confirm) -->
+  <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-stone-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-stone-100 animate-pop text-center">
+      <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-softGold border border-amber-200 flex items-center justify-center text-3xl">
+        🕵️
+      </div>
+      <h3 class="text-xl font-bold text-stone-800 mb-2">
+        確定你是「<span id="modal-person-name" class="text-coralRed">某某</span>」本人嗎？
+      </h3>
+      <p class="text-sm text-stone-500 mb-6 leading-relaxed">
+        為保持遊戲公平與驚喜感，請勿代抽或偷看其他朋友的抽籤結果喔！
+      </p>
+      <div class="flex gap-3">
+        <button type="button" id="modal-cancel-btn" class="flex-1 py-3 px-4 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 font-semibold text-sm transition-colors">
+          選錯了，返回
+        </button>
+        <button type="button" id="modal-confirm-btn" class="flex-1 py-3 px-4 rounded-xl bg-pineGreen hover:bg-pineDark text-white font-bold text-sm shadow-md transition-colors">
+          是的，是我本人
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主容器 -->
+  <main class="w-full max-w-md mx-auto px-4 py-6 sm:py-10 flex-grow flex flex-col justify-center">
+
+    <!-- 標題區 -->
+    <header class="text-center mb-6">
+      <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-white border border-amber-200 shadow-sm mb-2.5 text-3xl">
+        🎁
+      </div>
+      <h1 class="text-2xl sm:text-3xl font-black text-pineGreen tracking-tight">
+        派對交換禮物抽籤
+      </h1>
+      <p class="text-xs sm:text-sm text-stone-500 mt-1">
+        輸入房間號即可同步抽籤・抽完即剔除・絕不重複
+      </p>
+    </header>
+
+    <!-- 連線狀態微標 -->
+    <div id="sync-status-bar" class="mb-4 flex items-center justify-center gap-2 text-xs text-stone-400">
+      <span id="sync-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+      <span id="sync-text">正在連接雲端抽籤室...</span>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- 視圖 1：首頁雙入口 (建立房間 / 加入房間)    -->
+    <!-- ========================================== -->
+    <section id="view-home" class="bg-white rounded-3xl shadow-xl shadow-stone-200/60 border border-stone-100 overflow-hidden animate-pop">
+      
+      <!-- 頂部切換分頁按鈕 -->
+      <div class="grid grid-cols-2 bg-stone-100/80 p-1.5 m-4 rounded-2xl">
+        <button type="button" id="tab-join" class="py-2.5 px-3 rounded-xl font-bold text-sm transition-all bg-white text-pineGreen shadow-xs">
+          🚪 進入房間抽籤
+        </button>
+        <button type="button" id="tab-create" class="py-2.5 px-3 rounded-xl font-bold text-sm transition-all text-stone-500 hover:text-stone-800">
+          ✨ 建立新房間
+        </button>
+      </div>
+
+      <!-- 分頁 A：參加者進入房間 -->
+      <div id="panel-join" class="px-6 pb-7 pt-2">
+        <div class="text-center mb-5">
+          <h2 class="text-lg font-bold text-stone-800">輸入 4 位數房間號</h2>
+          <p class="text-xs text-stone-500 mt-1">向派對發起人索取房間號，隨時上線完成抽籤</p>
+        </div>
+
+        <div class="mb-5">
+          <input 
+            type="text" 
+            id="input-join-code" 
+            inputmode="numeric"
+            maxlength="6"
+            placeholder="例如：2026" 
+            class="w-full py-4 px-4 text-center text-2xl sm:text-3xl font-black tracking-[0.25em] rounded-2xl bg-stone-50 border-2 border-stone-200 focus:bg-white focus:border-pineGreen focus:ring-4 focus:ring-pineGreen/10 outline-none text-pineGreen uppercase transition-all"
+          />
+        </div>
+
+        <button type="button" id="btn-join-room" class="w-full py-4 px-6 rounded-2xl bg-pineGreen hover:bg-pineDark active:scale-[0.99] text-white font-bold text-base shadow-lg shadow-emerald-900/15 transition-all flex items-center justify-center gap-2">
+          <span>進入抽籤室</span>
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"></path></svg>
+        </button>
+      </div>
+
+      <!-- 分頁 B：發起人建立新房間 -->
+      <div id="panel-create" class="hidden px-6 pb-7 pt-2">
+        <div class="mb-4">
+          <label class="block text-xs font-bold text-stone-600 mb-1.5">1. 設定 4 位數房間號（可自訂或隨機）</label>
+          <div class="flex gap-2">
+            <input 
+              type="text" 
+              id="input-create-code" 
+              inputmode="numeric"
+              maxlength="6"
+              class="flex-1 py-2.5 px-4 text-center text-xl font-black tracking-[0.2em] rounded-xl bg-softGold/60 border border-amber-300 focus:bg-white focus:border-amberGold outline-none text-stone-800"
+            />
+            <button type="button" id="btn-random-code" class="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 text-xs font-bold transition-colors">
+              🎲 換一組
+            </button>
+          </div>
+        </div>
+
+        <div class="mb-4">
+          <div class="flex items-center justify-between mb-1.5">
+            <label class="text-xs font-bold text-stone-600">2. 輸入參加者名單（預設 4 人）</label>
+            <span id="create-count-badge" class="text-xs font-semibold text-pineGreen bg-emerald-50 px-2 py-0.5 rounded-full">4 人</span>
+          </div>
+          <div id="create-names-list" class="space-y-2.5 max-h-56 overflow-y-auto pr-1">
+            <!-- 動態產生輸入框 -->
+          </div>
+        </div>
+
+        <button type="button" id="btn-add-member" class="w-full py-2 px-3 rounded-xl border border-dashed border-stone-300 text-stone-500 hover:border-pineGreen hover:text-pineGreen text-xs font-bold mb-5 transition-colors">
+          + 新增參加者
+        </button>
+
+        <button type="button" id="btn-create-room" class="w-full py-4 px-6 rounded-2xl bg-coralRed hover:bg-coralDark active:scale-[0.99] text-white font-bold text-base shadow-lg shadow-red-200 transition-all">
+          ✨ 建立抽籤房間
+        </button>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- 視圖 2：即時同步抽籤大廳 (Room Lobby)       -->
+    <!-- ========================================== -->
+    <section id="view-lobby" class="hidden space-y-4 animate-pop">
+      
+      <!-- 房間資訊與邀請卡 -->
+      <div class="bg-white rounded-3xl shadow-lg shadow-stone-200/50 border border-stone-100 p-5">
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <span class="text-xs font-semibold text-stone-400 block">目前抽籤房間號</span>
+            <span id="lobby-room-code" class="text-2xl font-black tracking-widest text-pineGreen">2026</span>
+          </div>
+          <button type="button" id="btn-copy-invite" class="py-2.5 px-3.5 rounded-xl bg-softGold hover:bg-amber-100 text-amber-900 border border-amber-200 font-bold text-xs transition-colors flex items-center gap-1.5">
+            📋 複製邀請訊息
+          </button>
+        </div>
+
+        <!-- 即時進度條與待抽籤池剩餘數量 -->
+        <div class="p-3.5 rounded-2xl bg-stone-50 border border-stone-200/70">
+          <div class="flex items-center justify-between text-xs font-bold mb-2">
+            <span class="text-stone-600">📊 抽籤進度：<span id="lobby-progress-text" class="text-pineGreen">0 / 4 人已完成</span></span>
+            <span class="px-2 py-0.5 rounded-full bg-coralRed/10 text-coralRed" id="lobby-pool-badge">籤池剩餘 4 個名額</span>
+          </div>
+          <div class="w-full h-2.5 bg-stone-200 rounded-full overflow-hidden">
+            <div id="lobby-progress-bar" class="h-full bg-gradient-to-r from-pineGreen to-emerald-500 transition-all duration-500" style="width: 0%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 參加者名單選擇卡片 -->
+      <div class="bg-white rounded-3xl shadow-xl shadow-stone-200/60 border border-stone-100 p-5 sm:p-6">
+        <h2 class="text-base font-bold text-stone-800 mb-1">
+          👇 請點選「你自己的名字」開始抽籤
+        </h2>
+        <p class="text-xs text-stone-500 mb-4">
+          每抽完一人，籤池名額就會即時減少；已抽完者可點擊查看自己的結果。
+        </p>
+
+        <div id="lobby-members-grid" class="grid grid-cols-1 gap-2.5">
+          <!-- 動態渲染每位成員狀態按鈕 -->
+        </div>
+
+        <div class="mt-5 pt-4 border-t border-stone-100 text-center">
+          <button type="button" id="btn-leave-room" class="text-xs font-semibold text-stone-400 hover:text-stone-600 transition-colors">
+            ← 切換其他房間號 / 返回首頁
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- 視圖 3：個人抽籤與結果揭曉 (Personal Draw)  -->
+    <!-- ========================================== -->
+    <section id="view-personal" class="hidden bg-white rounded-3xl shadow-xl shadow-stone-200/60 border border-stone-100 p-6 sm:p-8 text-center animate-pop">
+      
+      <div class="inline-block px-3 py-1 rounded-full bg-softGold text-amber-800 text-xs font-bold border border-amber-200 mb-3">
+        房間 #<span id="personal-room-code">2026</span>・專屬視角
+      </div>
+
+      <h2 class="text-2xl font-black text-stone-800 mb-2">
+        嗨，<span id="personal-user-name" class="text-coralRed">朋友</span>！
+      </h2>
+
+      <!-- 狀態 A：尚未抽籤 -->
+      <div id="personal-stage-ready">
+        <p id="personal-pool-hint" class="text-xs sm:text-sm text-stone-500 mb-6 leading-relaxed bg-stone-50 p-3 rounded-2xl border border-stone-100">
+          目前抽籤池已自動排除你本人與已被抽走的對象，你將從剩餘候選人中抽出 1 位！
+        </p>
+
+        <div class="w-24 h-24 mx-auto mb-6 rounded-3xl bg-gradient-to-br from-emerald-50 to-amber-50 border border-amber-200/60 flex items-center justify-center text-5xl shadow-inner animate-gift">
+          🎁
+        </div>
+
+        <button type="button" id="btn-execute-draw" class="w-full py-4 px-6 rounded-2xl bg-coralRed hover:bg-coralDark active:scale-[0.98] text-white font-bold text-lg shadow-lg shadow-red-200 transition-all">
+          立即抽籤並鎖定名額 ✨
+        </button>
+      </div>
+
+      <!-- 狀態 B：動態剔除動畫中 -->
+      <div id="personal-stage-rolling" class="hidden py-4">
+        <p class="text-xs font-bold text-pineGreen tracking-wider uppercase mb-3">
+          正在從剩餘籤池中逐一剔除...
+        </p>
+        <div class="py-6 px-4 rounded-2xl bg-stone-50 border-2 border-amberGold mb-4 shadow-inner">
+          <div id="rolling-display-name" class="text-3xl font-black text-stone-800">
+            ？？？
+          </div>
+        </div>
+        <div id="rolling-candidates-pills" class="flex flex-wrap justify-center gap-2">
+          <!-- 動態顯示被劃掉的候選人 -->
+        </div>
+      </div>
+
+      <!-- 狀態 C：已抽出最終結果 -->
+      <div id="personal-stage-done" class="hidden animate-pop">
+        <p class="text-xs text-stone-500 mb-4">
+          你的名額已從籤池中剔除，其他人絕不會重複抽到這位朋友！
+        </p>
+
+        <div class="p-6 rounded-3xl bg-gradient-to-b from-softGold to-amber-50/80 border-2 border-amberGold/60 mb-6">
+          <span class="text-xs font-bold text-amber-800 block mb-1">🎉 你要送禮物的對象是：</span>
+          <div id="personal-result-target" class="text-3xl sm:text-4xl font-black text-pineGreen my-3 tracking-wide">
+            【某某某】
+          </div>
+          <span class="inline-block text-xs text-stone-600 bg-white/90 px-3 py-1 rounded-full border border-amber-200">
+            📸 請截圖保存，切勿劇透給其他人喔！
+          </span>
+        </div>
+      </div>
+
+      <button type="button" id="btn-back-to-lobby" class="mt-4 w-full py-3 px-4 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-sm transition-colors">
+        ← 返回房間查看大家抽籤進度
+      </button>
+    </section>
+
+  </main>
+
+  <!-- 頁尾 -->
+  <footer class="text-center py-5 px-4 text-xs text-stone-400">
+    異地好友非同步即時抽籤・無需註冊・資料雲端同步
+  </footer>
+
+  <!-- ========================================== -->
+  <!-- Firebase 雲端即時同步與抽籤核心邏輯        -->
+  <!-- ========================================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // 環境變數與 Firebase 初始化
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'gift-exchange-default';
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let isCloudReady = false;
+
+    // 狀態管理
+    let currentRoomCode = null;
+    let currentRoomData = null;
+    let roomUnsubscribe = null;
+    let selectedMemberIndex = null;
+
+    // DOM 元素參考
+    const syncDot = document.getElementById('sync-dot');
+    const syncText = document.getElementById('sync-text');
+
+    const viewHome = document.getElementById('view-home');
+    const viewLobby = document.getElementById('view-lobby');
+    const viewPersonal = document.getElementById('view-personal');
+
+    const tabJoin = document.getElementById('tab-join');
+    const tabCreate = document.getElementById('tab-create');
+    const panelJoin = document.getElementById('panel-join');
+    const panelCreate = document.getElementById('panel-create');
+
+    const inputJoinCode = document.getElementById('input-join-code');
+    const btnJoinRoom = document.getElementById('btn-join-room');
+
+    const inputCreateCode = document.getElementById('input-create-code');
+    const btnRandomCode = document.getElementById('btn-random-code');
+    const createNamesList = document.getElementById('create-names-list');
+    const createCountBadge = document.getElementById('create-count-badge');
+    const btnAddMember = document.getElementById('btn-add-member');
+    const btnCreateRoom = document.getElementById('btn-create-room');
+
+    const lobbyRoomCode = document.getElementById('lobby-room-code');
+    const btnCopyInvite = document.getElementById('btn-copy-invite');
+    const lobbyProgressText = document.getElementById('lobby-progress-text');
+    const lobbyPoolBadge = document.getElementById('lobby-pool-badge');
+    const lobbyProgressBar = document.getElementById('lobby-progress-bar');
+    const lobbyMembersGrid = document.getElementById('lobby-members-grid');
+    const btnLeaveRoom = document.getElementById('btn-leave-room');
+
+    const personalRoomCode = document.getElementById('personal-room-code');
+    const personalUserName = document.getElementById('personal-user-name');
+    const personalStageReady = document.getElementById('personal-stage-ready');
+    const personalPoolHint = document.getElementById('personal-pool-hint');
+    const btnExecuteDraw = document.getElementById('btn-execute-draw');
+    const personalStageRolling = document.getElementById('personal-stage-rolling');
+    const rollingDisplayName = document.getElementById('rolling-display-name');
+    const rollingCandidatesPills = document.getElementById('rolling-candidates-pills');
+    const personalStageDone = document.getElementById('personal-stage-done');
+    const personalResultTarget = document.getElementById('personal-result-target');
+    const btnBackToLobby = document.getElementById('btn-back-to-lobby');
+
+    const confirmModal = document.getElementById('confirm-modal');
+    const modalPersonName = document.getElementById('modal-person-name');
+    const modalCancelBtn = document.getElementById('modal-cancel-btn');
+    const modalConfirmBtn = document.getElementById('modal-confirm-btn');
+
+    /**
+     * 顯示輕量提示訊息 (取代 alert)
+     */
+    let toastTimer = null;
+    function showToast(msg, type = 'info') {
+      const box = document.getElementById('toast-box');
+      const icon = document.getElementById('toast-icon');
+      const text = document.getElementById('toast-msg');
+
+      text.textContent = msg;
+      box.className = 'fixed top-5 left-1/2 -translate-x-1/2 z-50 px-5 py-3 rounded-2xl shadow-xl text-sm font-semibold transition-all duration-300 flex items-center gap-2 max-w-[92vw]';
+
+      if (type === 'error') {
+        box.classList.add('bg-red-600', 'text-white');
+        icon.textContent = '⚠️';
+      } else if (type === 'success') {
+        box.classList.add('bg-pineGreen', 'text-white');
+        icon.textContent = '✅';
+      } else {
+        box.classList.add('bg-stone-800', 'text-white');
+        icon.textContent = 'ℹ️';
+      }
+
+      box.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => box.classList.add('hidden'), 3200);
+    }
+
+    /**
+     * 安全複製文字至剪貼簿 (相容 iFrame 與手機瀏覽器)
+     */
+    function copyText(text, successMsg) {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.left = '-9999px';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg, 'success');
+      } catch (e) {
+        showToast('複製失敗，請手動選取文字複製', 'error');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    /**
+     * 初始化 Firebase 驗證與資料庫連線 (嚴格遵循 Auth First 規範)
+     */
+    async function initFirebase() {
+      try {
+        if (typeof __firebase_config === 'undefined') {
+          throw new Error("未偵測到雲端設定");
+        }
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+
+        currentUser = auth.currentUser;
+        isCloudReady = true;
+        syncDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        syncText.textContent = '雲端抽籤室已連線・支援多人異地同步';
+      } catch (err) {
+        console.error("Firebase 初始化錯誤:", err);
+        syncDot.className = 'w-2 h-2 rounded-full bg-red-500';
+        syncText.textContent = '雲端連線異常，請重新整理頁面再試';
+      }
+    }
+
+    /**
+     * 錯位排列演算法 (Derangement)
+     * 預先計算完美無死結配對，保證 100% 不重複且絕對不會抽到自己
+     */
+    function generateDerangement(names) {
+      const n = names.length;
+      const indices = Array.from({ length: n }, (_, i) => i);
+      let valid = false;
+      while (!valid) {
+        for (let i = n - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [indices[i], indices[j]] = [indices[j], indices[i]];
+        }
+        valid = indices.every((val, idx) => val !== idx);
+      }
+      return indices.map(i => names[i]);
+    }
+
+    /**
+     * 產生 4 位數隨機房間號
+     */
+    function generateRandomCode() {
+      return String(Math.floor(1000 + Math.random() * 9000));
+    }
+
+    /**
+     * 切換首頁分頁 (進入房間 / 建立新房間)
+     */
+    tabJoin.addEventListener('click', () => {
+      tabJoin.className = 'py-2.5 px-3 rounded-xl font-bold text-sm transition-all bg-white text-pineGreen shadow-xs';
+      tabCreate.className = 'py-2.5 px-3 rounded-xl font-bold text-sm transition-all text-stone-500 hover:text-stone-800';
+      panelJoin.classList.remove('hidden');
+      panelCreate.classList.add('hidden');
+    });
+
+    tabCreate.addEventListener('click', () => {
+      tabCreate.className = 'py-2.5 px-3 rounded-xl font-bold text-sm transition-all bg-white text-coralRed shadow-xs';
+      tabJoin.className = 'py-2.5 px-3 rounded-xl font-bold text-sm transition-all text-stone-500 hover:text-stone-800';
+      panelCreate.classList.remove('hidden');
+      panelJoin.classList.add('hidden');
+    });
+
+    /**
+     * 建立房間名單輸入框管理
+     */
+    function updateMemberRowsUI() {
+      const rows = createNamesList.querySelectorAll('.member-input-row');
+      createCountBadge.textContent = `${rows.length} 人`;
+      rows.forEach((row, idx) => {
+        row.querySelector('.idx-label').textContent = `${idx + 1}.`;
+        const delBtn = row.querySelector('.del-member-btn');
+        if (rows.length <= 3) {
+          delBtn.disabled = true;
+          delBtn.classList.add('opacity-25', 'cursor-not-allowed');
+        } else {
+          delBtn.disabled = false;
+          delBtn.classList.remove('opacity-25', 'cursor-not-allowed');
+        }
+      });
+    }
+
+    function addMemberInput(defaultVal = '') {
+      const row = document.createElement('div');
+      row.className = 'member-input-row flex items-center gap-2';
+      row.innerHTML = `
+        <span class="idx-label w-5 text-right text-xs font-bold text-stone-400">1.</span>
+        <input 
+          type="text" 
+          value="${defaultVal}" 
+          placeholder="輸入朋友名字..." 
+          maxlength="16"
+          class="member-name-field flex-1 py-2 px-3.5 rounded-xl bg-stone-50 border border-stone-200 focus:bg-white focus:border-pineGreen outline-none text-sm font-medium"
+        />
+        <button type="button" class="del-member-btn p-2 text-stone-400 hover:text-coralRed rounded-lg transition-colors">
+          ✕
+        </button>
+      `;
+      row.querySelector('.del-member-btn').addEventListener('click', () => {
+        if (createNamesList.querySelectorAll('.member-input-row').length > 3) {
+          row.remove();
+          updateMemberRowsUI();
+        }
+      });
+      createNamesList.appendChild(row);
+      updateMemberRowsUI();
+    }
+
+    // 初始化建立房間預設值
+    inputCreateCode.value = generateRandomCode();
+    ["小明", "小華", "阿傑", "美美"].forEach(n => addMemberInput(n));
+
+    btnRandomCode.addEventListener('click', () => {
+      inputCreateCode.value = generateRandomCode();
+    });
+
+    btnAddMember.addEventListener('click', () => {
+      addMemberInput('');
+      const fields = createNamesList.querySelectorAll('.member-name-field');
+      fields[fields.length - 1]?.focus();
+    });
+
+    /**
+     * 建立新房間並寫入 Firestore 公共資料區
+     */
+    btnCreateRoom.addEventListener('click', async () => {
+      if (!isCloudReady || !currentUser) {
+        showToast('雲端尚未連線完成，請稍候再試', 'error');
+        return;
+      }
+
+      const code = inputCreateCode.value.trim().toUpperCase();
+      if (code.length < 3) {
+        showToast('請輸入至少 3 碼的房間號', 'error');
+        return;
+      }
+
+      const rawNames = Array.from(createNamesList.querySelectorAll('.member-name-field'))
+        .map(el => el.value.trim())
+        .filter(Boolean);
+
+      if (rawNames.length < 3) {
+        showToast('交換禮物至少需要 3 位參加者喔！', 'error');
+        return;
+      }
+
+      if (new Set(rawNames).size !== rawNames.length) {
+        showToast('參加者名字不可重複，請加上暱稱區分！', 'error');
+        return;
+      }
+
+      btnCreateRoom.disabled = true;
+      btnCreateRoom.textContent = '建立中...';
+
+      try {
+        // 檢查房間號是否已存在
+        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'gift_rooms', code);
+        const existingSnap = await getDoc(roomRef);
+        if (existingSnap.exists()) {
+          showToast(`房間號「${code}」已被使用，請按「換一組」！`, 'error');
+          btnCreateRoom.disabled = false;
+          btnCreateRoom.textContent = '✨ 建立抽籤房間';
+          return;
+        }
+
+        // 計算完美錯位排列配對
+        const assignedTargets = generateDerangement(rawNames);
+        const membersData = rawNames.map((name, idx) => ({
+          name: name,
+          target: assignedTargets[idx],
+          hasDrawn: false,
+          drawnAt: null
+        }));
+
+        const roomPayload = {
+          roomCode: code,
+          createdAt: Date.now(),
+          members: membersData
+        };
+
+        await setDoc(roomRef, roomPayload);
+        showToast(`房間 ${code} 建立成功！`, 'success');
+        enterRoom(code);
+      } catch (err) {
+        console.error("建立房間失敗:", err);
+        showToast('建立房間失敗，請檢查網路連線', 'error');
+      } finally {
+        btnCreateRoom.disabled = false;
+        btnCreateRoom.textContent = '✨ 建立抽籤房間';
+      }
+    });
+
+    /**
+     * 參加者輸入房間號進入抽籤室
+     */
+    btnJoinRoom.addEventListener('click', async () => {
+      if (!isCloudReady || !currentUser) {
+        showToast('雲端尚未連線完成，請稍候再試', 'error');
+        return;
+      }
+
+      const code = inputJoinCode.value.trim().toUpperCase();
+      if (!code) {
+        showToast('請先輸入房間號！', 'error');
+        return;
+      }
+
+      btnJoinRoom.disabled = true;
+      try {
+        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'gift_rooms', code);
+        const snap = await getDoc(roomRef);
+        if (!snap.exists()) {
+          showToast(`找不到房間「${code}」，請確認號碼是否正確！`, 'error');
+          return;
+        }
+        enterRoom(code);
+      } catch (err) {
+        console.error("查詢房間失敗:", err);
+        showToast('無法進入房間，請稍後再試', 'error');
+      } finally {
+        btnJoinRoom.disabled = false;
+      }
+    });
+
+    /**
+     * 訂閱並進入即時抽籤房間
+     */
+    function enterRoom(code) {
+      if (roomUnsubscribe) {
+        roomUnsubscribe();
+      }
+      currentRoomCode = code;
+
+      const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'gift_rooms', code);
+      roomUnsubscribe = onSnapshot(roomRef, (docSnap) => {
+        if (!docSnap.exists()) {
+          showToast('此房間已不存在', 'error');
+          leaveRoom();
+          return;
+        }
+        currentRoomData = docSnap.data();
+        renderLobby();
+
+        // 若目前正停留在個人視角，同步更新狀態
+        if (!viewPersonal.classList.contains('hidden') && selectedMemberIndex !== null) {
+          renderPersonalView(selectedMemberIndex);
+        }
+      }, (error) => {
+        console.error("即時監聽錯誤:", error);
+        showToast('同步連線中斷，請重新整理頁面', 'error');
+      });
+
+      viewHome.classList.add('hidden');
+      viewPersonal.classList.add('hidden');
+      viewLobby.classList.remove('hidden');
+    }
+
+    /**
+     * 離開房間返回首頁
+     */
+    function leaveRoom() {
+      if (roomUnsubscribe) {
+        roomUnsubscribe();
+        roomUnsubscribe = null;
+      }
+      currentRoomCode = null;
+      currentRoomData = null;
+      selectedMemberIndex = null;
+      viewLobby.classList.add('hidden');
+      viewPersonal.classList.add('hidden');
+      viewHome.classList.remove('hidden');
+    }
+
+    btnLeaveRoom.addEventListener('click', leaveRoom);
+
+    /**
+     * 渲染抽籤大廳畫面 (顯示進度與剩餘籤池)
+     */
+    function renderLobby() {
+      if (!currentRoomData) return;
+
+      const members = currentRoomData.members || [];
+      const total = members.length;
+      const drawnCount = members.filter(m => m.hasDrawn).length;
+      const remainingPool = total - drawnCount;
+      const percent = total > 0 ? Math.round((drawnCount / total) * 100) : 0;
+
+      lobbyRoomCode.textContent = currentRoomData.roomCode;
+      lobbyProgressText.textContent = `${drawnCount} / ${total} 人已完成`;
+      lobbyPoolBadge.textContent = remainingPool > 0
+        ? `籤池剩餘 ${remainingPool} 個名額`
+        : `🎉 全部抽籤已完成！`;
+      lobbyProgressBar.style.width = `${percent}%`;
+
+      lobbyMembersGrid.innerHTML = '';
+
+      members.forEach((member, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+
+        if (member.hasDrawn) {
+          btn.className = 'w-full p-4 rounded-2xl bg-stone-50 border border-stone-200 flex items-center justify-between transition-all hover:bg-stone-100 text-left';
+          btn.innerHTML = `
+            <div class="flex items-center gap-3">
+              <span class="w-8 h-8 rounded-full bg-emerald-100 text-pineGreen flex items-center justify-center font-bold text-sm">✓</span>
+              <div>
+                <div class="font-bold text-stone-700 text-base">${member.name}</div>
+                <div class="text-xs text-pineGreen font-medium">已完成抽籤（名額已從籤池剔除）</div>
+              </div>
+            </div>
+            <span class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-white border border-stone-200 text-stone-500">
+              查看結果
+            </span>
+          `;
+        } else {
+          btn.className = 'w-full p-4 rounded-2xl bg-white border-2 border-stone-200 hover:border-coralRed hover:bg-red-50/30 active:scale-[0.99] flex items-center justify-between transition-all text-left shadow-xs';
+          btn.innerHTML = `
+            <div class="flex items-center gap-3">
+              <span class="w-8 h-8 rounded-full bg-softGold text-amber-800 border border-amber-200 flex items-center justify-center font-bold text-sm">🎁</span>
+              <div>
+                <div class="font-bold text-stone-800 text-base">${member.name}</div>
+                <div class="text-xs text-stone-400">尚未抽籤・點擊進入抽取</div>
+              </div>
+            </div>
+            <span class="text-xs font-bold px-3.5 py-2 rounded-xl bg-coralRed text-white shadow-xs">
+              我是本人 →
+            </span>
+          `;
+        }
+
+        btn.addEventListener('click', () => {
+          openConfirmModal(idx);
+        });
+
+        lobbyMembersGrid.appendChild(btn);
+      });
+    }
+
+    /**
+     * 複製邀請訊息按鈕
+     */
+    btnCopyInvite.addEventListener('click', () => {
+      if (!currentRoomData) return;
+      const namesList = currentRoomData.members.map(m => m.name).join('、');
+      const inviteMsg = `🎄【派對交換禮物線上抽籤】🎄\n參加名單：${namesList}\n\n👉 打開抽籤網頁，選擇「進入房間抽籤」\n🔑 輸入房間號：【 ${currentRoomData.roomCode} 】\n\n💡 大家不用同時在線！隨時點選自己的名字抽籤，抽完後對象會自動從籤池剔除，絕不重複也不會抽到自己！`;
+      copyText(inviteMsg, '已複製房間號與邀請訊息！可直接貼到群組');
+    });
+
+    /**
+     * 開啟身分確認彈窗 (防誤觸)
+     */
+    function openConfirmModal(memberIdx) {
+      const member = currentRoomData.members[memberIdx];
+      if (!member) return;
+
+      selectedMemberIndex = memberIdx;
+      modalPersonName.textContent = member.name;
+      confirmModal.classList.remove('hidden');
+    }
+
+    modalCancelBtn.addEventListener('click', () => {
+      confirmModal.classList.add('hidden');
+      selectedMemberIndex = null;
+    });
+
+    modalConfirmBtn.addEventListener('click', () => {
+      confirmModal.classList.add('hidden');
+      if (selectedMemberIndex !== null) {
+        viewLobby.classList.add('hidden');
+        viewPersonal.classList.remove('hidden');
+        renderPersonalView(selectedMemberIndex);
+      }
+    });
+
+    /**
+     * 渲染個人抽籤視角
+     */
+    function renderPersonalView(memberIdx) {
+      const members = currentRoomData.members;
+      const me = members[memberIdx];
+      if (!me) return;
+
+      personalRoomCode.textContent = currentRoomData.roomCode;
+      personalUserName.textContent = me.name;
+      personalResultTarget.textContent = `【${me.target}】`;
+
+      // 計算目前在籤池中、且非本人的剩餘有效候選人數量
+      const alreadyTakenTargets = new Set(
+        members.filter(m => m.hasDrawn).map(m => m.target)
+      );
+      const validRemainingCandidates = members
+        .map(m => m.name)
+        .filter(name => name !== me.name && !alreadyTakenTargets.has(name));
+
+      if (me.hasDrawn) {
+        personalStageReady.classList.add('hidden');
+        personalStageRolling.classList.add('hidden');
+        personalStageDone.classList.remove('hidden');
+      } else {
+        personalStageDone.classList.add('hidden');
+        personalStageRolling.classList.add('hidden');
+        personalStageReady.classList.remove('hidden');
+
+        const remainingCount = validRemainingCandidates.length;
+        personalPoolHint.innerHTML = `籤池已自動排除你本人與已被抽走的對象。<br/>目前你將從剩餘的 <strong class="text-coralRed text-base">${remainingCount} 位候選人</strong> 中抽出 1 位！`;
+      }
+    }
+
+    /**
+     * 執行抽籤動畫並寫入 Firestore 鎖定名額
+     */
+    btnExecuteDraw.addEventListener('click', async () => {
+      if (!isCloudReady || !currentUser || !currentRoomData || selectedMemberIndex === null) return;
+
+      const members = [...currentRoomData.members];
+      const me = members[selectedMemberIndex];
+      if (!me || me.hasDrawn) return;
+
+      // 取得目前尚未被抽走的候選人清單（作為動畫逐一剔除的視覺名單）
+      const alreadyTakenTargets = new Set(
+        members.filter(m => m.hasDrawn).map(m => m.target)
+      );
+      let poolCandidates = members
+        .map(m => m.name)
+        .filter(name => name !== me.name && !alreadyTakenTargets.has(name));
+
+      if (!poolCandidates.includes(me.target)) {
+        poolCandidates.push(me.target);
+      }
+
+      // 切換到動畫畫面
+      personalStageReady.classList.add('hidden');
+      personalStageRolling.classList.remove('hidden');
+
+      const distractors = poolCandidates.filter(n => n !== me.target).sort(() => Math.random() - 0.5);
+      const eliminatedSet = new Set();
+
+      function renderRollingPills() {
+        rollingCandidatesPills.innerHTML = '';
+        poolCandidates.forEach(name => {
+          const isOut = eliminatedSet.has(name);
+          const span = document.createElement('span');
+          span.className = isOut
+            ? 'px-3 py-1 rounded-full text-xs font-medium bg-stone-100 text-stone-400 line-through transition-all'
+            : 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-pineGreen border border-emerald-200 transition-all';
+          span.textContent = name;
+          rollingCandidatesPills.appendChild(span);
+        });
+      }
+
+      renderRollingPills();
+
+      // 同時在雲端標記該成員已完成抽籤，將目標對象正式從籤池剔除
+      const updatedMembers = members.map((m, idx) => {
+        if (idx === selectedMemberIndex) {
+          return { ...m, hasDrawn: true, drawnAt: Date.now() };
+        }
+        return m;
+      });
+
+      const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'gift_rooms', currentRoomCode);
+      const savePromise = updateDoc(roomRef, { members: updatedMembers }).catch(err => {
+        console.error("更新抽籤狀態失敗:", err);
+      });
+
+      // 播放 1.5 秒逐一剔除候選人動畫
+      const duration = 1500;
+      const stepMs = 90;
+      let elapsed = 0;
+
+      const timer = setInterval(async () => {
+        elapsed += stepMs;
+        const progress = Math.min(elapsed / duration, 1);
+        const outCount = Math.floor(progress * distractors.length);
+
+        for (let i = 0; i < outCount; i++) {
+          eliminatedSet.add(distractors[i]);
+        }
+        renderRollingPills();
+
+        const alive = poolCandidates.filter(n => !eliminatedSet.has(n));
+        rollingDisplayName.textContent = alive[Math.floor(Math.random() * alive.length)] || me.target;
+
+        if (elapsed >= duration) {
+          clearInterval(timer);
+          distractors.forEach(d => eliminatedSet.add(d));
+          renderRollingPills();
+          rollingDisplayName.textContent = me.target;
+
+          await savePromise;
+          setTimeout(() => {
+            personalStageRolling.classList.add('hidden');
+            personalStageDone.classList.remove('hidden');
+            showToast('抽籤完成！你的送禮對象已從籤池中剔除', 'success');
+          }, 350);
+        }
+      }, stepMs);
+    });
+
+    /**
+     * 返回房間大廳
+     */
+    btnBackToLobby.addEventListener('click', () => {
+      selectedMemberIndex = null;
+      viewPersonal.classList.add('hidden');
+      viewLobby.classList.remove('hidden');
+    });
+
+    // 啟動 Firebase 雲端連線
+    initFirebase();
+  </script>
+</body>
+</html>
